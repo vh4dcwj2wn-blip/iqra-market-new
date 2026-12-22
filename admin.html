@@ -1,0 +1,288 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IQRA MARKET — Admin</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f3;color:#202820;font-family:Arial,sans-serif}
+header{background:#173c32;color:white;padding:20px}
+header h2{margin:0}
+main{max-width:850px;margin:25px auto;padding:0 15px}
+.panel{background:white;padding:22px;border-radius:13px;margin-bottom:20px;box-shadow:0 2px 10px #00000009}
+input,select,textarea{width:100%;padding:13px;margin:7px 0 13px;border:1px solid #ddd;border-radius:8px;font-size:15px}
+textarea{min-height:80px}
+button{padding:12px 18px;border:0;border-radius:8px;background:#173c32;color:white;font-size:15px;cursor:pointer}
+button.delete{background:#b43c36;padding:8px 12px}
+button.secondary{background:#777}
+#message{margin:12px 0;color:#a33;overflow-wrap:anywhere}
+#panel{display:none}
+.book{padding:14px 0;border-bottom:1px solid #eee;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.book strong{display:block}
+.small{font-size:13px;color:#777;margin-top:5px}
+</style>
+</head>
+<body>
+
+<header>
+<h2>IQRA MARKET — Admin</h2>
+</header>
+
+<main>
+
+<section class="panel" id="login">
+<h2>Admin tizimiga kirish</h2>
+
+<label>Email</label>
+<input id="email" type="email" placeholder="Email manzilingiz">
+
+<label>Parol</label>
+<input id="password" type="password" placeholder="Parolingiz">
+
+<button id="loginBtn" onclick="login()">Kirish</button>
+<div id="message"></div>
+</section>
+
+<section id="panel">
+
+<div class="panel">
+<h2>Yangi kitob qo‘shish</h2>
+
+<label>Kitob nomi *</label>
+<input id="title" placeholder="Kitob nomi">
+
+<label>Muallif</label>
+<input id="author" placeholder="Muallif ismi">
+
+<label>Kategoriya</label>
+<select id="category">
+<option value="Islamic">Islomiy</option>
+<option value="Language learning">Tillar</option>
+<option value="Fiction">Badiiy</option>
+<option value="Business">Biznes</option>
+</select>
+
+<label>Tavsif</label>
+<textarea id="description" placeholder="Kitob haqida qisqacha"></textarea>
+
+<label>Narxi (EGP)</label>
+<input id="price" type="number" min="0" step="0.01" value="0">
+
+<label>Kitob rasmi URL manzili</label>
+<input id="image_url" type="url" placeholder="https://...">
+
+<label>Ombordagi soni</label>
+<input id="stock" type="number" min="0" value="0">
+
+<button id="addBtn" onclick="addBook()">Kitobni saqlash</button>
+<div id="addMessage"></div>
+</div>
+
+<div class="panel">
+<h2>Kitoblar ro‘yxati</h2>
+<div id="books">Yuklanmoqda...</div>
+</div>
+
+<button class="secondary" onclick="logout()">Chiqish</button>
+
+</section>
+</main>
+
+<script>
+const SUPABASE_URL = "https://guckdgkvhnbqaapecrrx.supabase.co";
+const SUPABASE_KEY = "sb_publishable_uhG3XD7ZoQsxW3UGGDJ7kA_2mVbJgiZ";
+
+const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+async function login(){
+  const msg = document.getElementById("message");
+  const btn = document.getElementById("loginBtn");
+
+  msg.textContent = "Tekshirilmoqda...";
+  btn.disabled = true;
+
+  try{
+    const {error} = await db.auth.signInWithPassword({
+      email:document.getElementById("email").value.trim(),
+      password:document.getElementById("password").value
+    });
+
+    if(error){
+      msg.textContent = "Login xatosi: " + error.message;
+      return;
+    }
+
+    await checkAdmin();
+  }catch(error){
+    msg.textContent = "Ulanish xatosi: " + error.message;
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+async function checkAdmin(){
+  const msg = document.getElementById("message");
+
+  const {data:{user},error:userError} = await db.auth.getUser();
+
+  if(userError || !user){
+    msg.textContent = "Foydalanuvchi topilmadi.";
+    return;
+  }
+
+  const {data,error} = await db
+    .from("admins")
+    .select("user_id")
+    .eq("user_id",user.id)
+    .maybeSingle();
+
+  if(error){
+    msg.textContent = "Admin tekshirish xatosi: " + error.message;
+    return;
+  }
+
+  if(!data){
+    msg.textContent = "Bu hisobda admin huquqi yo‘q.";
+    await db.auth.signOut();
+    return;
+  }
+
+  document.getElementById("login").style.display = "none";
+  document.getElementById("panel").style.display = "block";
+
+  loadBooks();
+}
+
+async function addBook(){
+  const msg = document.getElementById("addMessage");
+  const btn = document.getElementById("addBtn");
+
+  const title = document.getElementById("title").value.trim();
+
+  if(!title){
+    msg.textContent = "Kitob nomini kiriting.";
+    return;
+  }
+
+  btn.disabled = true;
+  msg.textContent = "Saqlanmoqda...";
+
+  const book = {
+    title,
+    author:document.getElementById("author").value.trim(),
+    category:document.getElementById("category").value,
+    description:document.getElementById("description").value.trim(),
+    price:Number(document.getElementById("price").value || 0),
+    image_url:document.getElementById("image_url").value.trim() || null,
+    stock:Number(document.getElementById("stock").value || 0)
+  };
+
+  const {error} = await db.from("books").insert(book);
+
+  btn.disabled = false;
+
+  if(error){
+    msg.textContent = "Saqlash xatosi: " + error.message;
+    return;
+  }
+
+  msg.textContent = "Kitob muvaffaqiyatli qo‘shildi!";
+
+  ["title","author","description","image_url"].forEach(id=>{
+    document.getElementById(id).value = "";
+  });
+
+  document.getElementById("price").value = "0";
+  document.getElementById("stock").value = "0";
+
+  loadBooks();
+}
+
+async function loadBooks(){
+  const container = document.getElementById("books");
+  container.textContent = "Yuklanmoqda...";
+
+  const {data,error} = await db
+    .from("books")
+    .select("*")
+    .order("created_at",{ascending:false});
+
+  if(error){
+    container.textContent = "Xatolik: " + error.message;
+    return;
+  }
+
+  container.replaceChildren();
+
+  if(!data || data.length === 0){
+    container.textContent = "Hozircha kitob yo‘q.";
+    return;
+  }
+
+  data.forEach(book=>{
+    const item = document.createElement("div");
+    item.className = "book";
+
+    const details = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = book.title;
+
+    const small = document.createElement("div");
+    small.className = "small";
+    small.textContent =
+      (book.author || "") + " | " +
+      Number(book.price || 0) + " EGP | Omborda: " +
+      (book.stock || 0);
+
+    details.append(name,small);
+
+    const del = document.createElement("button");
+    del.className = "delete";
+    del.textContent = "O‘chirish";
+    del.onclick = ()=>deleteBook(book.id,book.title);
+
+    item.append(details,del);
+    container.append(item);
+  });
+}
+
+async function deleteBook(id,title){
+  if(!confirm('"' + title + '" kitobini o‘chirmoqchimisiz?')){
+    return;
+  }
+
+  const {error} = await db
+    .from("books")
+    .delete()
+    .eq("id",id);
+
+  if(error){
+    alert("O‘chirish xatosi: " + error.message);
+    return;
+  }
+
+  loadBooks();
+}
+
+async function logout(){
+  await db.auth.signOut();
+  document.getElementById("panel").style.display = "none";
+  document.getElementById("login").style.display = "block";
+  document.getElementById("message").textContent = "Tizimdan chiqdingiz.";
+}
+
+async function start(){
+  const {data:{session}} = await db.auth.getSession();
+
+  if(session){
+    await checkAdmin();
+  }
+}
+
+start();
+</script>
+</body>
+</html>
